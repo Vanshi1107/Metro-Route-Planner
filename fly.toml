@@ -2,7 +2,7 @@
 # See docs/deploy-fly.md. Deploy with:  fly deploy --ha=false
 # There must only ever be ONE machine: the SQLite database lives on its volume, and the server keeps state in memory.
 
-app = "metrogo-backend"          # must be unique on Fly.io: change it if this name is taken
+app = "metrogo-backend-vm2026"   # must be unique on Fly.io: change it if this name is taken
 primary_region = "sin"           # Singapore. Mumbai (bom) appears to be closed to new machines: check with `fly platform regions`
 
 [build]
