@@ -1,0 +1,42 @@
+# Fly.io configuration for the MetroGo backend (the C++ server in Dockerfile).
+# See docs/deploy-fly.md. Deploy with:  fly deploy --ha=false
+# There must only ever be ONE machine: the SQLite database lives on its volume, and the server keeps state in memory.
+
+app = "metrogo-backend"          # must be unique on Fly.io: change it if this name is taken
+primary_region = "sin"           # Singapore. Mumbai (bom) appears to be closed to new machines: check with `fly platform regions`
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  METRO_DB = "/data/metro.db"
+  METRO_SECURE_COOKIES = "1"     # users reach Fly over HTTPS (force_https below)
+  # METRO_ALLOWED_ORIGINS = "https://<your-app>.vercel.app"   # Phase 3, once the Vercel site exists
+
+[mounts]
+  source = "metrogo_data"        # create first: fly volumes create metrogo_data --region sin --size 1
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"     # keep the one machine running
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 50
+
+  [[http_service.checks]]
+    grace_period = "60s"         # the first start imports the GTFS feed before the server listens
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/status"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

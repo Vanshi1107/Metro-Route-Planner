@@ -37,6 +37,9 @@ struct ApiConfig {
     // The admin tools (rename or pause a station) answer only requests that come from this same computer, unless this is set.
     // Turn it on only when the site is behind HTTPS: an admin password must never travel over plain HTTP.
     bool adminFromAnywhere = false;
+    // Extra origins (exactly "https://name[:port]") whose pages may send changes (POST/DELETE), besides the site's own Host.
+    // Needed when the pages are served from another host that forwards /api/ here (e.g. a Vercel rewrite). Exact match only.
+    std::vector<std::string> allowedOrigins;
 };
 
 class Api {

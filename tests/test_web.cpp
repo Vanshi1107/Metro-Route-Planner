@@ -133,7 +133,8 @@ struct World {
     std::unique_ptr<Api> api;
     std::vector<std::string> logged;
 
-    World(const std::string& schemaPath, const std::string& gtfs, const std::string& config, bool secureCookies = false, size_t maxBody = 8 * 1024) {
+    World(const std::string& schemaPath, const std::string& gtfs, const std::string& config, bool secureCookies = false, size_t maxBody = 8 * 1024,
+          const std::vector<std::string>& allowedOrigins = {}) {
         std::error_code ec;
         dir = fs::temp_directory_path(ec);
         if (ec || dir.empty()) dir = fs::current_path();
@@ -155,6 +156,7 @@ struct World {
         cfg.webRoot = (dir / "web").string();
         cfg.secureCookies = secureCookies;
         cfg.maxBodyBytes = maxBody;
+        cfg.allowedOrigins = allowedOrigins;
         cfg.account.hashIterations = 1000;
         cfg.account.clock = [] { return g_now; };
         cfg.log = [this](const std::string& m) { logged.push_back(m); };
@@ -392,6 +394,37 @@ static void testReadOnlyApi(const std::string& schema, const std::string& gtfs, 
         CHECK(validJson(e.body));
         CHECK(contains(e.body, "\"error\""));
     }
+}
+
+// Pages served from another host (a Vercel rewrite) reach the API with Host = this server, Origin = that site.
+// Only origins listed exactly in ApiConfig::allowedOrigins get through; everything else is refused as before.
+static void testAllowedOrigins(const std::string& schema, const std::string& gtfs, const std::string& config) {
+    const std::string front = "https://metrogo.vercel.app";
+    auto send = [](World& w, const std::string& origin, bool withHeader, const std::string& path, const std::string& body) {
+        std::map<std::string, std::string> h = {{"Host", "metrogo.fly.dev"}, {"Content-Type", "application/x-www-form-urlencoded"}};
+        if (!origin.empty()) h["Origin"] = origin;
+        if (withHeader) h["X-Requested-With"] = "metro-web";
+        return w.api->handle(makeRequest("POST", path, h, body));
+    };
+    {
+        World plain(schema, gtfs, config);   // nothing listed: the front-end origin is refused, as before this option existed
+        CHECK_EQ(send(plain, front, true, "/api/login", "username=a&password=b").status, 403);
+    }
+    World w(schema, gtfs, config, true, 8 * 1024, {front});
+    CHECK_EQ(send(w, front, true, "/api/login", "username=a&password=b").status, 401);               // let through; then a wrong login
+    CHECK_EQ(send(w, front, true, "/api/register", "username=origintest&password=long%20enough%20pw").status, 201);
+    Response login = send(w, front, true, "/api/login", "username=origintest&password=long%20enough%20pw");
+    CHECK_EQ(login.status, 200);
+    CHECK(contains(headerOf(login, "Set-Cookie"), "Secure"));
+    CHECK_EQ(send(w, front, false, "/api/login", "username=a&password=b").status, 403);              // the custom header is still required
+    CHECK_EQ(send(w, "https://other.vercel.app", true, "/api/login", "username=a&password=b").status, 403);
+    CHECK_EQ(send(w, "https://metrogo.vercel.app.evil.example", true, "/api/login", "username=a&password=b").status, 403);
+    CHECK_EQ(send(w, "https://evil.metrogo.vercel.app", true, "/api/login", "username=a&password=b").status, 403);
+    CHECK_EQ(send(w, "http://metrogo.vercel.app", true, "/api/login", "username=a&password=b").status, 403);   // scheme must match too
+    CHECK_EQ(send(w, "https://metrogo.vercel.app/", true, "/api/login", "username=a&password=b").status, 403);
+    CHECK_EQ(send(w, "https://METROGO.vercel.app", true, "/api/login", "username=a&password=b").status, 403);
+    CHECK_EQ(send(w, "https://metrogo.fly.dev", true, "/api/login", "username=a&password=b").status, 401);   // its own Host still works
+    CHECK_EQ(send(w, "", true, "/api/login", "username=a&password=b").status, 401);                         // no Origin: as before
 }
 
 static void testProtection(const std::string& schema, const std::string& gtfs, const std::string& config) {
@@ -651,6 +684,7 @@ static int run(int argc, char** argv) {
     testStaticFiles(schema, gtfs, config);
     testReadOnlyApi(schema, gtfs, config);
     testProtection(schema, gtfs, config);
+    testAllowedOrigins(schema, gtfs, config);
     testAccountsOverHttp(schema, gtfs, config);
     testJourneysOverHttp(schema, gtfs, config);
     testFuzz(schema, gtfs, config);

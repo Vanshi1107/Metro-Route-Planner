@@ -831,7 +831,9 @@ Response Api::handleApi(const Request& req) {
         const std::string origin = req.header("origin");
         if (!origin.empty()) {
             const std::string host = req.header("host");
-            if (host.empty() || (origin != "http://" + host && origin != "https://" + host)) return errorJson(403, "This request was not allowed.");
+            const bool sameSite = !host.empty() && (origin == "http://" + host || origin == "https://" + host);
+            const bool listed = std::find(cfg_.allowedOrigins.begin(), cfg_.allowedOrigins.end(), origin) != cfg_.allowedOrigins.end();
+            if (!sameSite && !listed) return errorJson(403, "This request was not allowed.");
         }
         if (isPost && !req.body.empty() && req.header("content-type").rfind("application/x-www-form-urlencoded", 0) != 0)
             return errorJson(415, "Unsupported content type.");

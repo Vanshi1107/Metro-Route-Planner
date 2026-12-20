@@ -1,0 +1,15 @@
+# Keep the Docker build context small and free of local state.
+.git
+build
+docs
+**/*.exe
+
+# local databases and session files: never baked into an image
+data/*.db
+data/*.db-*
+data/session.token
+data/raw
+data/gtfs_report.txt
+
+# the image downloads its own pinned copy of cpp-httplib
+third_party/httplib/httplib.h
